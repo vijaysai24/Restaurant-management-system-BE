@@ -8,6 +8,12 @@ require('dotenv').config({ quiet: true });
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
+const { authenticate } = require('./middleware/auth');
+const authRoutes = require('./routes/authRoutes');
+const staffRoutes = require('./routes/staffRoutes');
+const attendanceRoutes = require('./routes/attendanceRoutes');
+const inventoryRoutes = require('./routes/inventoryRoutes');
+const expenseRoutes = require('./routes/expenseRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
 const foodItemRoutes = require('./routes/foodItemRoutes');
 const orderRoutes = require('./routes/orderRoutes');
@@ -32,11 +38,22 @@ app.get('/', (req, res) => {
   res.json({ message: 'Restaurant Management System API is running' });
 });
 
+// Signing in is the only part of the API that works without a token
+app.use('/api/auth', authRoutes);
+
+// Everything below needs a signed-in user. Each route file then checks the
+// user's role with authorize('...') (see config/permissions.js).
+app.use('/api', authenticate);
+
 app.use('/api/categories', categoryRoutes);
 app.use('/api/food-items', foodItemRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/tables', tableRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/staff', staffRoutes);
+app.use('/api/attendance', attendanceRoutes);
+app.use('/api/inventory', inventoryRoutes);
+app.use('/api/expenses', expenseRoutes);
 
 // Any URL that did not match a route above
 app.use((req, res) => {

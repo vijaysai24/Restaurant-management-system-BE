@@ -4,6 +4,7 @@
 // All SQL queries use placeholders ($1, $2, ...) to prevent SQL injection.
 
 const pool = require('../config/db');
+const { can } = require('../config/permissions');
 
 // The highest price we accept for one food item (in rupees)
 const MAX_PRICE = 100000;
@@ -68,6 +69,29 @@ async function getAllFoodItems(req, res) {
   }
 }
 
+// GET /api/food-items/price-changes
+// Every price change, newest first: which dish, old and new price, who changed it and when.
+async function getPriceChanges(req, res) {
+  try {
+    const result = await pool.query(
+      `SELECT price_changes.id, price_changes.food_item_id, price_changes.item_name,
+              price_changes.old_price, price_changes.new_price, price_changes.changed_at,
+              users.full_name AS changed_by_name, users.role AS changed_by_role,
+              food_items.image_url, categories.name AS category_name
+       FROM price_changes
+       LEFT JOIN users ON users.id = price_changes.changed_by
+       LEFT JOIN food_items ON food_items.id = price_changes.food_item_id
+       LEFT JOIN categories ON categories.id = food_items.category_id
+       ORDER BY price_changes.changed_at DESC, price_changes.id DESC
+       LIMIT 500`
+    );
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error fetching price changes:', error.message);
+    res.status(500).json({ message: 'Failed to fetch price changes' });
+  }
+}
+
 // GET /api/food-items/:id
 // Returns one food item.
 async function getFoodItemById(req, res) {
@@ -115,34 +139,65 @@ async function createFoodItem(req, res) {
 
 // PUT /api/food-items/:id
 // Updates an existing food item (also used to enable/disable availability).
+// Changing the price needs the "menu.price" permission, and every price change
+// is written to the price_changes table so the owner can see who changed what.
 async function updateFoodItem(req, res) {
-  try {
-    const { id } = req.params;
+  const { id } = req.params;
 
-    const validationError = validateFoodItem(req.body);
-    if (validationError) {
-      return res.status(400).json({ message: validationError });
+  const validationError = validateFoodItem(req.body);
+  if (validationError) {
+    return res.status(400).json({ message: validationError });
+  }
+
+  // A transaction: the new price and its history row are saved together, or not at all
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // "FOR UPDATE" locks the row, so two people cannot change the same price at once
+    const current = await client.query('SELECT id, price FROM food_items WHERE id = $1 FOR UPDATE', [id]);
+    if (current.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Food item not found' });
     }
 
-    const result = await pool.query(
+    const values = getFoodItemValues(req.body);
+    const oldPrice = Number(current.rows[0].price);
+    const newPrice = values[3];
+    const priceChanged = oldPrice !== newPrice;
+
+    if (priceChanged && !can(req.user.role, 'menu.price')) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ message: 'You do not have permission to change prices' });
+    }
+
+    const result = await client.query(
       `UPDATE food_items
        SET name = $1, description = $2, category_id = $3, price = $4, image_url = $5, is_available = $6
        WHERE id = $7
        RETURNING *`,
-      [...getFoodItemValues(req.body), id]
+      [...values, id]
     );
 
-    if (result.rowCount === 0) {
-      return res.status(404).json({ message: 'Food item not found' });
+    if (priceChanged) {
+      await client.query(
+        `INSERT INTO price_changes (food_item_id, item_name, old_price, new_price, changed_by)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, result.rows[0].name, oldPrice, result.rows[0].price, req.user.id]
+      );
     }
 
+    await client.query('COMMIT');
     res.json({ message: 'Food item updated successfully', foodItem: result.rows[0] });
   } catch (error) {
+    await client.query('ROLLBACK');
     if (error.code === '23503') {
       return res.status(400).json({ message: 'The selected category does not exist' });
     }
     console.error('Error updating food item:', error.message);
     res.status(500).json({ message: 'Failed to update food item' });
+  } finally {
+    client.release();
   }
 }
 
@@ -166,6 +221,7 @@ async function deleteFoodItem(req, res) {
 
 module.exports = {
   getAllFoodItems,
+  getPriceChanges,
   getFoodItemById,
   createFoodItem,
   updateFoodItem,

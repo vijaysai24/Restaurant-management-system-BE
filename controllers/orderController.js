@@ -25,6 +25,7 @@ const NEXT_STATUSES = {
 const SELECT_ORDERS = `
   SELECT orders.*,
          restaurant_tables.name AS table_name,
+         users.full_name AS created_by_name,
          COALESCE(
            json_agg(
              json_build_object(
@@ -40,11 +41,12 @@ const SELECT_ORDERS = `
          ) AS items
   FROM orders
   LEFT JOIN restaurant_tables ON restaurant_tables.id = orders.table_id
+  LEFT JOIN users ON users.id = orders.created_by
   LEFT JOIN order_items ON order_items.order_id = orders.id
   LEFT JOIN food_items ON food_items.id = order_items.food_item_id
 `;
 
-const GROUP_ORDERS = 'GROUP BY orders.id, restaurant_tables.name';
+const GROUP_ORDERS = 'GROUP BY orders.id, restaurant_tables.name, users.full_name';
 
 // GET /api/orders?status=active&limit=50
 // status can be one of ORDER_STATUSES, or "active" for pending + preparing + ready.
@@ -228,8 +230,8 @@ async function createOrder(req, res) {
     const totals = calculateOrderTotals(lines, discountPercent);
 
     const orderResult = await client.query(
-      `INSERT INTO orders (customer_name, order_type, table_id, subtotal, discount, tax, total, promo_code, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO orders (customer_name, order_type, table_id, subtotal, discount, tax, total, promo_code, notes, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         customer_name ? String(customer_name).trim() : null,
@@ -241,6 +243,7 @@ async function createOrder(req, res) {
         totals.total,
         promoCode || null,
         notes ? String(notes).trim() : null,
+        req.user.id, // the cashier who took the order
       ]
     );
     const order = orderResult.rows[0];

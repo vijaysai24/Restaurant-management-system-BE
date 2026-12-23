@@ -3,6 +3,7 @@
 // These paths are added after "/api/tables" (see server.js).
 
 const express = require('express');
+const { authorize } = require('../middleware/auth');
 const {
   getAllTables,
   createTable,
@@ -13,10 +14,10 @@ const {
 
 const router = express.Router();
 
-router.get('/', getAllTables);                   // GET    /api/tables
-router.post('/', createTable);                   // POST   /api/tables
-router.put('/:id', updateTable);                 // PUT    /api/tables/5
-router.patch('/:id/status', updateTableStatus);  // PATCH  /api/tables/5/status
-router.delete('/:id', deleteTable);              // DELETE /api/tables/5
+router.get('/', authorize('tables.view'), getAllTables);                      // GET    /api/tables
+router.post('/', authorize('tables.manage'), createTable);                    // POST   /api/tables
+router.put('/:id', authorize('tables.manage'), updateTable);                  // PUT    /api/tables/5
+router.patch('/:id/status', authorize('tables.status'), updateTableStatus);   // PATCH  /api/tables/5/status
+router.delete('/:id', authorize('tables.manage'), deleteTable);               // DELETE /api/tables/5
 
 module.exports = router;

@@ -3,6 +3,7 @@
 // These paths are added after "/api/categories" (see server.js).
 
 const express = require('express');
+const { authorize } = require('../middleware/auth');
 const {
   getAllCategories,
   createCategory,
@@ -12,9 +13,9 @@ const {
 
 const router = express.Router();
 
-router.get('/', getAllCategories);       // GET    /api/categories
-router.post('/', createCategory);        // POST   /api/categories
-router.put('/:id', updateCategory);      // PUT    /api/categories/5
-router.delete('/:id', deleteCategory);   // DELETE /api/categories/5
+router.get('/', authorize('menu.view'), getAllCategories);         // GET    /api/categories
+router.post('/', authorize('menu.manage'), createCategory);        // POST   /api/categories
+router.put('/:id', authorize('menu.manage'), updateCategory);      // PUT    /api/categories/5
+router.delete('/:id', authorize('menu.manage'), deleteCategory);   // DELETE /api/categories/5
 
 module.exports = router;

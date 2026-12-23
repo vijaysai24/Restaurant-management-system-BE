@@ -8,6 +8,7 @@
 //   4. Adds the extra sample dishes and photos (only the ones that are missing).
 //   5. Adds the sample dining tables (only if there are none).
 //   6. Adds about two weeks of sample orders (only if there are no orders yet).
+//   7. Adds one sign-in account per role: owner, manager and cashier (only if there are no users yet).
 
 require('dotenv').config({ quiet: true });
 
@@ -15,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { Client } = require('pg');
 const { calculateOrderTotals, PROMO_CODES } = require('../config/pricing');
+const { hashPassword } = require('../utils/passwords');
 const { EXTRA_DISHES, DISH_PHOTOS, TABLES, RESERVED_TABLES, buildSampleOrders } = require('./sampleData');
 
 const databaseName = process.env.DB_NAME || 'restaurant_db';
@@ -54,7 +56,9 @@ async function createDatabaseIfMissing() {
 async function createTablesAndMenu(pool) {
   const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   await pool.query(schemaSql);
-  console.log('Tables are ready: categories, food_items, restaurant_tables, orders, order_items');
+  console.log('Tables are ready: categories, food_items, restaurant_tables, orders, order_items,');
+  console.log('                  users, sessions, attendance, price_changes,');
+  console.log('                  expenses, inventory_items, stock_movements');
 
   const countResult = await pool.query('SELECT COUNT(*)::int AS total FROM categories');
 
@@ -176,6 +180,35 @@ async function addOrders(pool) {
   console.log(`${orders.length} sample orders added`);
 }
 
+// Step 7: One account per role, so you can sign in straight away.
+// These passwords are for the demo only: change them before real use
+// (the key button in the top bar, or the Staff page).
+const DEFAULT_USERS = [
+  { full_name: 'Restaurant Owner', username: 'owner', password: 'Owner@123', role: 'owner' },
+  { full_name: 'Restaurant Manager', username: 'manager', password: 'Manager@123', role: 'manager' },
+  { full_name: 'Front Desk Cashier', username: 'cashier', password: 'Cashier@123', role: 'cashier' },
+];
+
+async function addUsers(pool) {
+  const countResult = await pool.query('SELECT COUNT(*)::int AS total FROM users');
+  if (countResult.rows[0].total > 0) {
+    console.log('Staff accounts already exist, default accounts were skipped');
+    return;
+  }
+
+  for (const user of DEFAULT_USERS) {
+    await pool.query(
+      'INSERT INTO users (full_name, username, password_hash, role) VALUES ($1, $2, $3, $4)',
+      [user.full_name, user.username, await hashPassword(user.password), user.role]
+    );
+  }
+
+  console.log('Sign-in accounts added (change these passwords before real use):');
+  DEFAULT_USERS.forEach((user) => {
+    console.log(`  ${user.role.padEnd(8)} username: ${user.username.padEnd(8)} password: ${user.password}`);
+  });
+}
+
 async function setup() {
   try {
     await createDatabaseIfMissing();
@@ -187,6 +220,7 @@ async function setup() {
     await addExtraDishesAndPhotos(pool);
     await addTables(pool);
     await addOrders(pool);
+    await addUsers(pool);
 
     await pool.end();
     console.log('Database setup complete!');

@@ -5,6 +5,7 @@
 // otherwise Express would treat the word "counts" as an order id.
 
 const express = require('express');
+const { authorize } = require('../middleware/auth');
 const {
   getAllOrders,
   getOrderCounts,
@@ -17,12 +18,13 @@ const {
 
 const router = express.Router();
 
-router.get('/', getAllOrders);                   // GET   /api/orders?status=active
-router.get('/counts', getOrderCounts);           // GET   /api/orders/counts
-router.get('/pricing', getPricing);              // GET   /api/orders/pricing
-router.get('/promo/:code', checkPromoCode);      // GET   /api/orders/promo/WELCOME10
-router.get('/:id', getOrderById);                // GET   /api/orders/5
-router.post('/', createOrder);                   // POST  /api/orders
-router.patch('/:id/status', updateOrderStatus);  // PATCH /api/orders/5/status
+// Everyone can look at orders. Only the cashier takes and processes them.
+router.get('/', authorize('orders.view'), getAllOrders);                       // GET   /api/orders?status=active
+router.get('/counts', authorize('orders.view'), getOrderCounts);               // GET   /api/orders/counts
+router.get('/pricing', authorize('orders.create'), getPricing);                // GET   /api/orders/pricing
+router.get('/promo/:code', authorize('orders.create'), checkPromoCode);        // GET   /api/orders/promo/WELCOME10
+router.get('/:id', authorize('orders.view'), getOrderById);                    // GET   /api/orders/5
+router.post('/', authorize('orders.create'), createOrder);                     // POST  /api/orders
+router.patch('/:id/status', authorize('orders.process'), updateOrderStatus);   // PATCH /api/orders/5/status
 
 module.exports = router;
